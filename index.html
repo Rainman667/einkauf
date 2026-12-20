@@ -65,11 +65,17 @@ li:first-child{border-top:0}
 #note{font-size:13px;color:var(--mute)}
 
 html{background:var(--top)}main{background:var(--bg);min-height:100%}
+#setup{background:var(--top);color:#fff;min-height:100%;padding-top:calc(env(safe-area-inset-top,0px) + 48px)}
+#setup p{font-size:17px;opacity:.9}#sf{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:20px}
+#go{height:48px;padding:0 18px;border:0;border-radius:12px;background:var(--acc);color:var(--accink);font-weight:800;font-size:16px}
+#serr{color:#ffd2c8;min-height:1.5em}
+#switch{height:44px;padding:0 4px;border:0;background:none;color:var(--mute);font-size:14px;text-decoration:underline}
+#foot{justify-content:flex-start}#note{flex-basis:100%}
 </style>
 </head>
 <body>
 
-<header class="pad"><div class="wrap">
+<div id="app"><header class="pad"><div class="wrap">
 <h1>Einkaufsliste</h1>
 <p id="count">Lädt …</p>
 <form id="f" autocomplete="off">
@@ -88,19 +94,24 @@ html{background:var(--top)}main{background:var(--bg);min-height:100%}
 <div id="chips" role="toolbar" aria-label="Nach Geschäft filtern"></div>
 <div id="list"></div>
 <div id="empty" hidden><b>Liste ist leer</b>Oben ein Produkt eintragen und auf + tippen.</div>
-<div id="foot" hidden><span id="note"></span><button id="clear" type="button">Erledigte entfernen</button></div>
-</div></main>
+<div id="foot" hidden><span id="note"></span><button id="clear" type="button">Erledigte entfernen</button><button id="switch" type="button">Listen-Code ändern</button></div>
+</div></main></div>
+<section id="setup" class="pad" hidden><div class="wrap"><h1>Einkaufsliste</h1><p>Gib den Listen-Code ein, um die gemeinsame Liste zu öffnen.</p><form id="sf" autocomplete="off"><input id="code" placeholder="Listen-Code" aria-label="Listen-Code" autocapitalize="none" autocorrect="off" spellcheck="false" required><button id="go" type="submit">Öffnen</button></form><p id="serr"></p></div></section>
 
-<script>
-{
+<script type="module">
+import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
+import {getAuth,signInAnonymously,onAuthStateChanged} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
+import {initializeFirestore,persistentLocalCache,collection,doc,setDoc,updateDoc,deleteDoc,onSnapshot,writeBatch} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+
+import cfg from './config.js';
+
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ls={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
 const NONE='Ohne Geschäft';
-let items=[],filter='',db=null,col=null,local=false,armed=0;
+let items=[],filter=ls.get('ek-filter')||'',col=null,db=null,armed=0;
 const check='<svg viewBox="0 0 16 16"><path d="M3 8.5l3.2 3L13 4.5" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-try{filter=localStorage.getItem('ek-filter')||''}catch(e){}
-
-function saveLocal(){if(!local)return;try{localStorage.setItem('ek-items',JSON.stringify(items))}catch(e){}}
+const note=m=>{$('note').textContent=m};
 
 function render(){
   const open=items.filter(i=>!i.done).length;
@@ -124,62 +135,18 @@ function render(){
   }).join('');
   if(one)$('list').firstElementChild.style.marginTop='16px';
   $('empty').hidden=!!items.length;
-  const doneN=items.filter(i=>i.done).length;
-  $('foot').hidden=!items.length;
-  $('clear').hidden=!doneN;
-  
+  $('foot').hidden=false;
+  $('clear').hidden=!items.some(i=>i.done);
 }
 
-async function write(id,data){
-  if(local){
-    if(data===null)items=items.filter(i=>i.id!==id);
-    else{const x=items.find(i=>i.id===id);x?Object.assign(x,data):items.push({id,...data})}
-    saveLocal();render();return;
-  }
-  try{ data===null?await col.doc(id).delete():await col.doc(id).set(data) }
-  catch(e){ $('note').textContent=e?.code==='quota_exceeded'?'Speicher voll – erledigte Einträge entfernen.':'Speichern fehlgeschlagen.' }
-}
-
-$('f').addEventListener('submit',e=>{
-  e.preventDefault();
-  let name=$('name').value.trim();if(!name)return;
-  let qty=$('qty').value.trim(),store=$('store').value.trim();
-  const p=parse(name);name=p.name;qty=qty||p.qty;store=store||p.store;
-  if(!name)return;
-  const data={name,qty,store,done:false,at:Date.now()};
-  const id=Date.now().toString(36)+Math.random().toString(36).slice(2,7);
-  if(!local&&db)items.push({id,...data}),render();
-  write(id,data);
-  $('name').value='';$('qty').value='';
-  $('name').focus();
-});
-
-document.addEventListener('click',e=>{
-  const t=e.target.closest('[data-t],[data-d],[data-s]');if(!t)return;
-  if(t.dataset.s!==undefined){filter=t.dataset.s;try{localStorage.setItem('ek-filter',filter)}catch(_){}render();return}
-  const id=t.dataset.t||t.dataset.d;const it=items.find(i=>i.id===id);if(!it)return;
-  if(t.dataset.t){const {id:_,...rest}=it;const d={...rest,done:!it.done};if(!local){it.done=d.done;render()}write(id,d)}
-  else{if(!local){items=items.filter(i=>i.id!==id);render()}write(id,null)}
-});
-
-$('clear').addEventListener('click',async()=>{
-  const b=$('clear');
-  if(!armed){armed=1;b.classList.add('warn');b.textContent='Wirklich entfernen?';setTimeout(()=>{armed=0;b.classList.remove('warn');b.textContent='Erledigte entfernen'},3000);return}
-  armed=0;b.classList.remove('warn');b.textContent='Erledigte entfernen';
-  const ids=items.filter(i=>i.done).map(i=>i.id);
-  if(!local){items=items.filter(i=>!i.done);render()}
-  for(const id of ids)await write(id,null);
-});
-
-const NUM={ein:1,eine:1,einen:1,einmal:1,zwei:2,drei:3,vier:4,'fünf':5,sechs:6,sieben:7,acht:8,neun:9,zehn:10,zwölf:12};
+const NUM={ein:1,eine:1,einen:1,einmal:1,zwei:2,drei:3,vier:4,'fünf':5,sechs:6,sieben:7,acht:8,neun:9,zehn:10,'zwölf':12};
 const UNIT='x|mal|stück|stk|kilo|kg|gramm|g|liter|l|ml|packung|packungen|pack|packerl|flasche|flaschen|dose|dosen|becher|bund|beutel|glas|gläser|tüte|tüten|netz|kiste|kisten|rolle|rollen|tafel|tafeln|scheiben|kopf|köpfe';
 function parse(t){
   t=t.replace(/[.!?]+$/,'').trim();
   let store='',qty='';
   const ms=t.match(/^(.+?)\s+(?:bei|beim|vom|von|im|in der|aus dem|aus der)\s+([^,]+)$/i);
   if(ms){t=ms[1].trim();store=ms[2].trim();if(store.length>2)store=store.charAt(0).toUpperCase()+store.slice(1)}
-  const w=t.split(/\s+/);
-  let n=w[0]?.toLowerCase();
+  const w=t.split(/\s+/);const n=w[0]?.toLowerCase();
   if(/^\d+([.,]\d+)?$/.test(n)||NUM[n]){
     const num=NUM[n]?String(NUM[n]):w[0];w.shift();
     let u='';if(w.length>1&&new RegExp('^('+UNIT+')$','i').test(w[0]))u=' '+w.shift();
@@ -188,14 +155,33 @@ function parse(t){
   t=w.join(' ');
   return{name:t.charAt(0).toUpperCase()+t.slice(1),qty,store};
 }
+const fail=e=>note(e?.code==='permission-denied'?'Kein Zugriff – Listen-Code prüfen.':'Speichern fehlgeschlagen – wird bei Verbindung wiederholt.');
 
-function useLocal(){
-  local=true;
-  try{items=JSON.parse(localStorage.getItem('ek-items')||'[]')}catch(e){items=[]}
-  render();
-}
-useLocal();
-$('note').textContent='';
+$('f').addEventListener('submit',e=>{
+  e.preventDefault();if(!col)return;
+  let name=$('name').value.trim();if(!name)return;
+  const p=parse(name);name=p.name;if(!name)return;
+  const data={name,qty:$('qty').value.trim()||p.qty,store:$('store').value.trim()||p.store,done:false,at:Date.now()};
+  setDoc(doc(col),data).catch(fail);
+  $('name').value='';$('qty').value='';$('name').focus();
+});
+
+document.addEventListener('click',e=>{
+  const t=e.target.closest('[data-t],[data-d],[data-s]');if(!t)return;
+  if(t.dataset.s!==undefined){filter=t.dataset.s;ls.set('ek-filter',filter);render();return}
+  const id=t.dataset.t||t.dataset.d;const it=items.find(i=>i.id===id);if(!it||!col)return;
+  if(t.dataset.t)updateDoc(doc(col,id),{done:!it.done}).catch(fail);
+  else deleteDoc(doc(col,id)).catch(fail);
+});
+
+$('clear').addEventListener('click',()=>{
+  const b=$('clear');
+  if(!armed){armed=1;b.classList.add('warn');b.textContent='Wirklich entfernen?';setTimeout(()=>{armed=0;b.classList.remove('warn');b.textContent='Erledigte entfernen'},3000);return}
+  armed=0;b.classList.remove('warn');b.textContent='Erledigte entfernen';
+  const batch=writeBatch(db);items.filter(i=>i.done).forEach(i=>batch.delete(doc(col,i.id)));batch.commit().catch(fail);
+});
+
+$('switch').addEventListener('click',()=>{ls.del('ek-code');location.reload()});
 
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 if(SR){
@@ -207,13 +193,47 @@ if(SR){
     rec=new SR();rec.lang='de-DE';rec.interimResults=true;rec.continuous=false;txt='';f.value='';
     rec.onstart=()=>{mic.classList.add('on');say('Ich höre zu … z.B. „2 Liter Milch bei Rewe“')};
     rec.onresult=e=>{let t='';for(const r of e.results)t+=r[0].transcript;txt=t;f.value=t;say(t)};
-    rec.onerror=e=>{say(e.error==='not-allowed'||e.error==='service-not-allowed'?'Mikrofon nicht erlaubt – Einstellungen > Safari > Mikrofon prüfen, oder das Mikrofon der Tastatur nutzen.':e.error==='no-speech'?'Nichts gehört, nochmal versuchen.':'Spracheingabe nicht möglich – bitte das Mikrofon der Tastatur nutzen.')};
+    rec.onerror=e=>{say(e.error==='not-allowed'||e.error==='service-not-allowed'?'Mikrofon nicht erlaubt – bitte das Mikrofon der Tastatur nutzen.':e.error==='no-speech'?'Nichts gehört, nochmal versuchen.':'Spracheingabe nicht möglich – bitte das Mikrofon der Tastatur nutzen.')};
     rec.onend=()=>{mic.classList.remove('on');rec=null;if(txt.trim()){say('');$('f').requestSubmit()}};
     try{rec.start()}catch(e){rec=null;say('Spracheingabe nicht möglich – bitte das Mikrofon der Tastatur nutzen.')}
   });
 }
+
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+
+// Listen-Code: aus Link (#code) oder gespeichert, sonst abfragen
+const fromHash=decodeURIComponent(location.hash.slice(1)).trim().toLowerCase();
+if(fromHash.length>=20){ls.set('ek-code',fromHash);history.replaceState(null,'',location.pathname)}
+const code=ls.get('ek-code');
+if(!code){
+  $('setup').hidden=false;$('app').hidden=true;
+  $('sf').addEventListener('submit',e=>{e.preventDefault();const v=$('code').value.trim().toLowerCase().replace(/\s+/g,'');if(v.length<20){$('serr').textContent='Der Code ist zu kurz.';return}ls.set('ek-code',v);location.reload()});
+}else start(code);
+
+function start(code){
+  const app=initializeApp(cfg);
+  db=initializeFirestore(app,{localCache:persistentLocalCache()});
+  col=collection(db,'lists',code,'items');
+  let first=true;
+  onSnapshot(col,s=>{
+    items=s.docs.map(d=>({id:d.id,...d.data()}));render();
+    if(!s.metadata.fromCache)note('');
+    if(first&&!s.metadata.fromCache){first=false;migrate()}
+  },e=>{note(e.code==='permission-denied'?'Kein Zugriff – Listen-Code prüfen.':'Liste nicht erreichbar.');render()});
+  const auth=getAuth(app);
+  onAuthStateChanged(auth,u=>{if(!u)signInAnonymously(auth).catch(()=>note('Anmeldung fehlgeschlagen – Internet prüfen.'))});
+  render();$('count').textContent='Lädt …';
+}
+
+// Alte Einträge (nur auf diesem Gerät gespeichert) einmalig übernehmen
+function migrate(){
+  let old=[];try{old=JSON.parse(ls.get('ek-items')||'[]')}catch(e){}
+  if(!old.length)return;
+  const batch=writeBatch(db);
+  for(const o of old)batch.set(doc(col),{name:o.name||'',qty:o.qty||'',store:o.store||'',done:!!o.done,at:o.at||Date.now()});
+  batch.commit().then(()=>ls.del('ek-items')).catch(()=>{});
 }
 </script>
+
 </body>
 </html>
