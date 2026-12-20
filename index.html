@@ -73,7 +73,8 @@ html{background:var(--top)}main{background:var(--bg);min-height:100%}
 <h1>Einkaufsliste</h1>
 <p id="count">Lädt …</p>
 <form id="f" autocomplete="off">
-<div id="row1"><input id="name" placeholder="Produkt – z.B. 2 Liter Milch bei Rewe" aria-label="Produkt" required></div>
+<div id="row1"><input id="name" placeholder="Produkt – z.B. 2 Liter Milch bei Rewe" aria-label="Produkt" required><button id="mic" type="button" aria-label="Spracheingabe" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button></div>
+<p id="hint" hidden></p>
 <div id="row2">
 <input id="qty" placeholder="Menge" aria-label="Menge">
 <input id="store" placeholder="Geschäft" aria-label="Geschäft" list="stores">
@@ -195,6 +196,22 @@ function useLocal(){
 }
 useLocal();
 $('note').textContent='';
+
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+if(SR){
+  const mic=$('mic'),hint=$('hint'),f=$('name');let rec=null,txt='';
+  const say=m=>{hint.textContent=m;hint.hidden=!m};
+  mic.hidden=false;
+  mic.addEventListener('click',()=>{
+    if(rec){rec.stop();return}
+    rec=new SR();rec.lang='de-DE';rec.interimResults=true;rec.continuous=false;txt='';f.value='';
+    rec.onstart=()=>{mic.classList.add('on');say('Ich höre zu … z.B. „2 Liter Milch bei Rewe“')};
+    rec.onresult=e=>{let t='';for(const r of e.results)t+=r[0].transcript;txt=t;f.value=t;say(t)};
+    rec.onerror=e=>{say(e.error==='not-allowed'||e.error==='service-not-allowed'?'Mikrofon nicht erlaubt – Einstellungen > Safari > Mikrofon prüfen, oder das Mikrofon der Tastatur nutzen.':e.error==='no-speech'?'Nichts gehört, nochmal versuchen.':'Spracheingabe nicht möglich – bitte das Mikrofon der Tastatur nutzen.')};
+    rec.onend=()=>{mic.classList.remove('on');rec=null;if(txt.trim()){say('');$('f').requestSubmit()}};
+    try{rec.start()}catch(e){rec=null;say('Spracheingabe nicht möglich – bitte das Mikrofon der Tastatur nutzen.')}
+  });
+}
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
 </script>
