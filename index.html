@@ -71,10 +71,15 @@ html{background:var(--top)}main{background:var(--bg);min-height:100%}
 #serr{color:#ffd2c8;min-height:1.5em}
 #switch{height:44px;padding:0 4px;border:0;background:none;color:var(--mute);font-size:14px;text-decoration:underline}
 #foot{justify-content:flex-start}#note{flex-basis:100%}
+#toast{position:fixed;z-index:9;left:max(12px,env(safe-area-inset-left,0px));right:max(12px,env(safe-area-inset-right,0px));top:calc(env(safe-area-inset-top,0px) + 10px);max-width:616px;margin:0 auto;background:var(--acc);color:var(--accink);font-weight:700;font-size:16px;padding:14px 16px;border-radius:14px;box-shadow:0 6px 24px rgba(0,0,0,.25)}
+#toast.show{animation:drop .3s ease-out}@keyframes drop{from{transform:translateY(-20px);opacity:0}}
+li.new{background:color-mix(in srgb,var(--acc) 28%,var(--card));transition:background 1s}
+@media(prefers-reduced-motion:reduce){#toast.show{animation:none}}
 </style>
 </head>
 <body>
 
+<div id="toast" role="status" aria-live="polite" hidden></div>
 <div id="app"><header class="pad"><div class="wrap">
 <h1>Einkaufsliste</h1>
 <p id="count">Lädt …</p>
@@ -110,6 +115,15 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const ls={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
 const NONE='Ohne Geschäft';
 let items=[],filter=ls.get('ek-filter')||'',col=null,db=null,armed=0;
+let me=ls.get('ek-dev');if(!me){me=Math.random().toString(36).slice(2,12);ls.set('ek-dev',me)}
+const fresh=new Map();let toastT=0;
+function toast(list){
+  const t=$('toast');
+  t.textContent=(list.length>1?`${list.length} neue Einträge: `:'Neu: ')+list.map(i=>i.name+(i.store?' – '+i.store:'')).join(', ');
+  t.hidden=false;t.classList.remove('show');void t.offsetWidth;t.classList.add('show');
+  clearTimeout(toastT);toastT=setTimeout(()=>{t.hidden=true},5000);
+  try{navigator.vibrate&&navigator.vibrate([120,60,120])}catch(e){}
+}
 const check='<svg viewBox="0 0 16 16"><path d="M3 8.5l3.2 3L13 4.5" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const note=m=>{$('note').textContent=m};
 
@@ -131,7 +145,7 @@ function render(){
   $('list').innerHTML=keys.map(k=>{
     const rows=groups[k].sort((a,b)=>(a.done-b.done)||(a.at-b.at));
     const op=rows.filter(i=>!i.done).length;
-    return (one?'':`<h2><span>${esc(k)}</span><small>${op} offen</small></h2>`)+'<ul>'+rows.map(i=>`<li class="${i.done?'done':''}"><button class="tick" type="button" data-t="${esc(i.id)}" aria-pressed="${!!i.done}"><span class="box">${check}</span><span class="txt"><span class="nm">${esc(i.name)}</span>${i.qty?`<span class="qt">${esc(i.qty)}</span>`:''}</span></button><button class="del" type="button" data-d="${esc(i.id)}" aria-label="${esc(i.name)} löschen">×</button></li>`).join('')+'</ul>';
+    return (one?'':`<h2><span>${esc(k)}</span><small>${op} offen</small></h2>`)+'<ul>'+rows.map(i=>`<li class="${i.done?'done':''}${fresh.has(i.id)?' new':''}"><button class="tick" type="button" data-t="${esc(i.id)}" aria-pressed="${!!i.done}"><span class="box">${check}</span><span class="txt"><span class="nm">${esc(i.name)}</span>${i.qty?`<span class="qt">${esc(i.qty)}</span>`:''}</span></button><button class="del" type="button" data-d="${esc(i.id)}" aria-label="${esc(i.name)} löschen">×</button></li>`).join('')+'</ul>';
   }).join('');
   if(one)$('list').firstElementChild.style.marginTop='16px';
   $('empty').hidden=!!items.length;
@@ -161,7 +175,7 @@ $('f').addEventListener('submit',e=>{
   e.preventDefault();if(!col)return;
   let name=$('name').value.trim();if(!name)return;
   const p=parse(name);name=p.name;if(!name)return;
-  const data={name,qty:$('qty').value.trim()||p.qty,store:$('store').value.trim()||p.store,done:false,at:Date.now()};
+  const data={name,qty:$('qty').value.trim()||p.qty,store:$('store').value.trim()||p.store,done:false,at:Date.now(),by:me};
   setDoc(doc(col),data).catch(fail);
   $('name').value='';$('qty').value='';$('name').focus();
 });
@@ -214,11 +228,16 @@ function start(code){
   const app=initializeApp(cfg);
   db=initializeFirestore(app,{localCache:persistentLocalCache()});
   col=collection(db,'lists',code,'items');
-  let first=true;
+  let first=true,migrated=false;
   onSnapshot(col,s=>{
+    if(!first){
+      const added=s.docChanges().filter(c=>c.type==='added'&&!c.doc.metadata.hasPendingWrites&&c.doc.data().by&&c.doc.data().by!==me).map(c=>({id:c.doc.id,...c.doc.data()}));
+      if(added.length){added.forEach(a=>fresh.set(a.id,1));toast(added);setTimeout(()=>{added.forEach(a=>fresh.delete(a.id));render()},8000)}
+    }
     items=s.docs.map(d=>({id:d.id,...d.data()}));render();
     if(!s.metadata.fromCache)note('');
-    if(first&&!s.metadata.fromCache){first=false;migrate()}
+    if(first){first=false}
+    if(!migrated&&!s.metadata.fromCache){migrated=true;migrate()}
   },e=>{note(e.code==='permission-denied'?'Kein Zugriff – Listen-Code prüfen.':'Liste nicht erreichbar.');render()});
   const auth=getAuth(app);
   onAuthStateChanged(auth,u=>{if(!u)signInAnonymously(auth).catch(()=>note('Anmeldung fehlgeschlagen – Internet prüfen.'))});
@@ -230,7 +249,7 @@ function migrate(){
   let old=[];try{old=JSON.parse(ls.get('ek-items')||'[]')}catch(e){}
   if(!old.length)return;
   const batch=writeBatch(db);
-  for(const o of old)batch.set(doc(col),{name:o.name||'',qty:o.qty||'',store:o.store||'',done:!!o.done,at:o.at||Date.now()});
+  for(const o of old)batch.set(doc(col),{name:o.name||'',qty:o.qty||'',store:o.store||'',done:!!o.done,at:o.at||Date.now(),by:me});
   batch.commit().then(()=>ls.del('ek-items')).catch(()=>{});
 }
 </script>
