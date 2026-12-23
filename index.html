@@ -106,7 +106,7 @@ li.new{background:color-mix(in srgb,var(--acc) 28%,var(--card));transition:backg
 <script type="module">
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import {getAuth,signInAnonymously,onAuthStateChanged} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import {initializeFirestore,persistentLocalCache,collection,doc,setDoc,updateDoc,deleteDoc,onSnapshot,writeBatch} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import {initializeFirestore,persistentLocalCache,collection,doc,setDoc,updateDoc,deleteDoc,onSnapshot,writeBatch,deleteField} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
 import cfg from './config.js';
 
@@ -119,7 +119,7 @@ let me=ls.get('ek-dev');if(!me){me=Math.random().toString(36).slice(2,12);ls.set
 const fresh=new Map();let toastT=0;
 function toast(list){
   const t=$('toast');
-  t.textContent=(list.length>1?`${list.length} neue Einträge: `:'Neu: ')+list.map(i=>i.name+(i.store?' – '+i.store:'')).join(', ');
+  t.textContent=(list.length>1?`${list.length} neue Einträge: `:'Neu: ')+list.map(i=>(i.name||i.raw||'')+(i.store?' – '+i.store:'')).join(', ');
   t.hidden=false;t.classList.remove('show');void t.offsetWidth;t.classList.add('show');
   clearTimeout(toastT);toastT=setTimeout(()=>{t.hidden=true},5000);
   try{navigator.vibrate&&navigator.vibrate([120,60,120])}catch(e){}
@@ -234,7 +234,9 @@ function start(code){
       const added=s.docChanges().filter(c=>c.type==='added'&&!c.doc.metadata.hasPendingWrites&&c.doc.data().by&&c.doc.data().by!==me).map(c=>({id:c.doc.id,...c.doc.data()}));
       if(added.length){added.forEach(a=>fresh.set(a.id,1));toast(added);setTimeout(()=>{added.forEach(a=>fresh.delete(a.id));render()},8000)}
     }
-    items=s.docs.map(d=>({id:d.id,...d.data()}));render();
+    items=s.docs.map(d=>{const x={id:d.id,...d.data()};if(!x.name&&x.raw)x.name=x.raw;if(!x.at)x.at=Date.now();return x});render();
+    // Per Siri angelegte Einträge (nur 'raw') in Menge/Produkt/Geschäft aufteilen
+    for(const d of s.docs){const v=d.data();if(v.raw&&!v.name&&!d.metadata.hasPendingWrites){const p=parse(v.raw);if(p.name)updateDoc(doc(col,d.id),{name:p.name,qty:p.qty,store:p.store,done:false,at:Date.now(),raw:deleteField()}).catch(()=>{})}}
     if(!s.metadata.fromCache)note('');
     if(first){first=false}
     if(!migrated&&!s.metadata.fromCache){migrated=true;migrate()}
