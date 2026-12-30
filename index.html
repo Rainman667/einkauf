@@ -69,6 +69,7 @@ html{background:var(--top)}main{background:var(--bg);min-height:100%}
 #setup p{font-size:17px;opacity:.9}#sf{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:20px}
 #go{height:48px;padding:0 18px;border:0;border-radius:12px;background:var(--acc);color:var(--accink);font-weight:800;font-size:16px}
 #serr{color:#ffd2c8;min-height:1.5em}
+#upd{height:44px;padding:0 14px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:15px}
 #switch{height:44px;padding:0 4px;border:0;background:none;color:var(--mute);font-size:14px;text-decoration:underline}
 #foot{justify-content:flex-start}#note{flex-basis:100%}
 #toast{position:fixed;z-index:9;left:max(12px,env(safe-area-inset-left,0px));right:max(12px,env(safe-area-inset-right,0px));top:calc(env(safe-area-inset-top,0px) + 10px);max-width:616px;margin:0 auto;background:var(--acc);color:var(--accink);font-weight:700;font-size:16px;padding:14px 16px;border-radius:14px;box-shadow:0 6px 24px rgba(0,0,0,.25)}
@@ -100,7 +101,7 @@ li.new{background:color-mix(in srgb,var(--acc) 28%,var(--card));transition:backg
 <div id="chips" role="toolbar" aria-label="Nach Geschäft filtern"></div>
 <div id="list"></div>
 <div id="empty" hidden><b>Liste ist leer</b>Oben ein Produkt eintragen und auf + tippen.</div>
-<div id="foot" hidden><span id="note"></span><button id="clear" type="button">Erledigte entfernen</button><button id="switch" type="button">Listen-Code ändern</button></div>
+<div id="foot" hidden><span id="note"></span><button id="clear" type="button">Erledigte entfernen</button><button id="switch" type="button">Listen-Code ändern</button><button id="upd" type="button">App aktualisieren</button></div>
 </div></main></div>
 <section id="setup" class="pad" hidden><div class="wrap"><h1>Einkaufsliste</h1><p>Gib den Listen-Code ein, um die gemeinsame Liste zu öffnen.</p><form id="sf" autocomplete="off"><input id="code" placeholder="Listen-Code" aria-label="Listen-Code" autocapitalize="none" autocorrect="off" spellcheck="false" required><button id="go" type="submit">Öffnen</button></form><p id="serr"></p></div></section>
 
@@ -205,6 +206,12 @@ $('clear').addEventListener('click',()=>{
 });
 
 $('switch').addEventListener('click',()=>{ls.del('ek-code');location.reload()});
+$('upd').addEventListener('click',async()=>{
+  const b=$('upd');b.disabled=true;b.textContent='Aktualisiere …';
+  try{if('caches' in window){for(const k of await caches.keys())await caches.delete(k)}}catch(e){}
+  try{const regs=await navigator.serviceWorker?.getRegistrations?.()||[];for(const r of regs)await r.update().catch(()=>{})}catch(e){}
+  location.replace(location.pathname+'?v='+Date.now());
+});
 
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 if(SR){
