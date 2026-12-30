@@ -77,11 +77,22 @@ html{background:var(--top)}main{background:var(--bg);min-height:100%}
 li.new{background:color-mix(in srgb,var(--acc) 28%,var(--card));transition:background 1s}
 @media(prefers-reduced-motion:reduce){#toast.show{animation:none}}
 .of{display:block;font-size:13px;color:#b3261e;font-weight:600;margin-top:2px}@media(prefers-color-scheme:dark){.of{color:#ff8a80}}
+#dropbar{position:fixed;z-index:8;left:0;right:0;bottom:0;background:var(--top);color:#fff;padding:12px max(12px,env(safe-area-inset-left,0px)) calc(14px + env(safe-area-inset-bottom,0px));box-shadow:0 -6px 24px rgba(0,0,0,.3)}
+#dropbar p{margin:0 0 8px;font-size:14px;opacity:.85}
+#dropchips{display:flex;flex-wrap:wrap;gap:8px}
+.dz{min-height:48px;padding:0 16px;border-radius:12px;background:rgba(255,255,255,.16);color:#fff;font:600 16px/48px inherit;border:2px solid transparent}
+.dz.hot{background:var(--acc);color:var(--accink)}
+#ghost{position:fixed;z-index:9;pointer-events:none;left:0;top:0;padding:10px 14px;border-radius:12px;background:var(--card);color:var(--ink);font-weight:700;box-shadow:0 8px 24px rgba(0,0,0,.35);transform:translate(-50%,-120%)}
+li.lifted{opacity:.35}
+body.dragging{user-select:none;-webkit-user-select:none}
+.tick{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 </style>
 </head>
 <body>
 
 <div id="toast" role="status" aria-live="polite" hidden></div>
+<div id="dropbar" hidden><p>Ziehen auf Geschäft:</p><div id="dropchips"></div></div>
+<div id="ghost" hidden></div>
 <div id="app"><header class="pad"><div class="wrap">
 <h1>Einkaufsliste</h1>
 <p id="count">Lädt …</p>
@@ -155,7 +166,7 @@ function render(){
   $('list').innerHTML=keys.map(k=>{
     const rows=groups[k].sort((a,b)=>(a.done-b.done)||(a.at-b.at));
     const op=rows.filter(i=>!i.done).length;
-    return (one?'':`<h2><span>${esc(k)}</span><small>${op} offen</small></h2>`)+'<ul>'+rows.map(i=>`<li class="${i.done?'done':''}${fresh.has(i.id)?' new':''}"><button class="tick" type="button" data-t="${esc(i.id)}" aria-pressed="${!!i.done}"><span class="box">${check}</span><span class="txt"><span class="nm">${esc(i.name)}</span>${i.qty?`<span class="qt">${esc(i.qty)}</span>`:''}${offerTxt(i)}</span></button><button class="del" type="button" data-d="${esc(i.id)}" aria-label="${esc(i.name)} löschen">×</button></li>`).join('')+'</ul>';
+    return (one?'':`<h2><span>${esc(k)}</span><small>${op} offen</small></h2>`)+'<ul>'+rows.map(i=>`<li class="${i.done?'done':''}${fresh.has(i.id)?' new':''}" data-id="${esc(i.id)}" data-drag="${(!i.done&&!offerTxt(i))?1:''}"><button class="tick" type="button" data-t="${esc(i.id)}" aria-pressed="${!!i.done}"><span class="box">${check}</span><span class="txt"><span class="nm">${esc(i.name)}</span>${i.qty?`<span class="qt">${esc(i.qty)}</span>`:''}${offerTxt(i)}</span></button><button class="del" type="button" data-d="${esc(i.id)}" aria-label="${esc(i.name)} löschen">×</button></li>`).join('')+'</ul>';
   }).join('');
   if(one)$('list').firstElementChild.style.marginTop='16px';
   $('empty').hidden=!!items.length;
@@ -206,7 +217,7 @@ $('clear').addEventListener('click',()=>{
 });
 
 $('switch').addEventListener('click',()=>{ls.del('ek-code');location.reload()});
-const APP_VERSION=7;
+const APP_VERSION=8;
 async function checkUpdate(){
   try{const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});const j=await r.json();$('upd').hidden=!(j.v>APP_VERSION)}catch(e){}
 }
@@ -218,6 +229,51 @@ $('upd').addEventListener('click',async()=>{
   try{const regs=await navigator.serviceWorker?.getRegistrations?.()||[];for(const r of regs)await r.update().catch(()=>{})}catch(e){}
   location.replace(location.pathname+'?v='+Date.now());
 });
+
+// Ziehen: lange drücken, dann auf ein Geschäft in der Leiste unten ziehen (nur ohne Angebot)
+const BASE_STORES=['Aldi','Edeka','Lidl','Penny','Rewe'];
+let drag=null,suppressClick=false;
+function startDrag(li,x,y){
+  const it=items.find(i=>i.id===li.dataset.id);if(!it)return;
+  const stores=[...new Set([...BASE_STORES,...items.map(i=>i.store).filter(Boolean)])].sort((a,b)=>a.localeCompare(b,'de'));
+  $('dropchips').innerHTML=stores.filter(s=>s!==it.store).map(s=>`<div class="dz" data-store="${esc(s)}">${esc(s)}</div>`).join('')+(it.store?`<div class="dz" data-store="">${NONE}</div>`:'');
+  $('dropbar').hidden=false;$('ghost').hidden=false;$('ghost').textContent=it.name;
+  li.classList.add('lifted');document.body.classList.add('dragging');
+  drag={li,it,hot:null};moveDrag(x,y);
+  try{navigator.vibrate&&navigator.vibrate(30)}catch(e){}
+}
+function moveDrag(x,y){
+  if(!drag)return;
+  const g=$('ghost');g.style.left=x+'px';g.style.top=y+'px';
+  const el=document.elementFromPoint(x,y);const dz=el&&el.closest?el.closest('.dz'):null;
+  if(drag.hot&&drag.hot!==dz)drag.hot.classList.remove('hot');
+  if(dz)dz.classList.add('hot');drag.hot=dz;
+}
+function endDrag(){
+  if(!drag)return;
+  const {li,it,hot}=drag;drag=null;
+  li.classList.remove('lifted');document.body.classList.remove('dragging');
+  $('dropbar').hidden=true;$('ghost').hidden=true;
+  suppressClick=true;setTimeout(()=>{suppressClick=false},400);
+  if(hot&&col){const store=hot.dataset.store;updateDoc(doc(col,it.id),{store}).catch(fail)}
+}
+let press=null;
+document.addEventListener('pointerdown',e=>{
+  const li=e.target.closest&&e.target.closest('li[data-drag="1"]');
+  if(!li||e.target.closest('.del'))return;
+  const x0=e.clientX,y0=e.clientY;
+  press={li,x0,y0,t:setTimeout(()=>{if(press){startDrag(li,press.x,press.y);press=null}},380),x:x0,y:y0};
+});
+document.addEventListener('pointermove',e=>{
+  if(drag){moveDrag(e.clientX,e.clientY);return}
+  if(press){press.x=e.clientX;press.y=e.clientY;if(Math.hypot(e.clientX-press.x0,e.clientY-press.y0)>10){clearTimeout(press.t);press=null}}
+});
+const stopPress=()=>{if(press){clearTimeout(press.t);press=null}};
+document.addEventListener('pointerup',()=>{stopPress();endDrag()});
+document.addEventListener('pointercancel',()=>{stopPress();if(drag){drag.hot=null;endDrag()}});
+document.addEventListener('touchmove',e=>{if(drag)e.preventDefault()},{passive:false});
+document.addEventListener('contextmenu',e=>{if(e.target.closest&&e.target.closest('li[data-drag="1"]'))e.preventDefault()});
+document.addEventListener('click',e=>{if(suppressClick){e.stopPropagation();e.preventDefault()}},true);
 
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 if(SR){
