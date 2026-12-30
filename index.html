@@ -86,6 +86,16 @@ li.new{background:color-mix(in srgb,var(--acc) 28%,var(--card));transition:backg
 li.lifted{opacity:.35}
 body.dragging{user-select:none;-webkit-user-select:none}
 .tick{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.edit{flex:none;width:44px;height:48px;border:0;background:none;color:var(--mute);display:grid;place-items:center}
+#editbg{position:fixed;inset:0;z-index:10;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center}
+#editbg[hidden]{display:none}
+#ef{grid-template-columns:minmax(0,1fr);width:100%;max-width:640px;background:var(--card);color:var(--ink);border-radius:18px 18px 0 0;padding:18px max(16px,env(safe-area-inset-left,0px)) calc(18px + env(safe-area-inset-bottom,0px));display:grid;gap:10px}
+#ef h3{margin:0 0 4px;font-size:20px}
+#ef label{display:grid;gap:4px;font-size:14px;color:var(--mute)}
+#ef input{font:inherit;font-size:16px;height:48px;border:1px solid var(--line);border-radius:12px;padding:0 14px;background:var(--bg);color:var(--ink)}
+.ebtn{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px}
+.ebtn button{height:48px;border-radius:12px;font-size:16px;font-weight:700;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+#e-save{background:var(--top);border-color:var(--top);color:#fff}
 </style>
 </head>
 <body>
@@ -93,6 +103,11 @@ body.dragging{user-select:none;-webkit-user-select:none}
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <div id="dropbar" hidden><p>Ziehen auf Geschäft:</p><div id="dropchips"></div></div>
 <div id="ghost" hidden></div>
+<div id="editbg" hidden><form id="ef" autocomplete="off"><h3>Bearbeiten</h3>
+<label>Produkt<input id="e-name" required></label>
+<label>Menge<input id="e-qty"></label>
+<label>Geschäft<input id="e-store" list="stores"></label>
+<div class="ebtn"><button type="button" id="e-cancel">Abbrechen</button><button type="submit" id="e-save">Speichern</button></div></form></div>
 <div id="app"><header class="pad"><div class="wrap">
 <h1>Einkaufsliste</h1>
 <p id="count">Lädt …</p>
@@ -166,7 +181,7 @@ function render(){
   $('list').innerHTML=keys.map(k=>{
     const rows=groups[k].sort((a,b)=>(a.done-b.done)||(a.at-b.at));
     const op=rows.filter(i=>!i.done).length;
-    return (one?'':`<h2><span>${esc(k)}</span><small>${op} offen</small></h2>`)+'<ul>'+rows.map(i=>`<li class="${i.done?'done':''}${fresh.has(i.id)?' new':''}" data-id="${esc(i.id)}" data-drag="${(!i.done&&!offerTxt(i))?1:''}"><button class="tick" type="button" data-t="${esc(i.id)}" aria-pressed="${!!i.done}"><span class="box">${check}</span><span class="txt"><span class="nm">${esc(i.name)}</span>${i.qty?`<span class="qt">${esc(i.qty)}</span>`:''}${offerTxt(i)}</span></button><button class="del" type="button" data-d="${esc(i.id)}" aria-label="${esc(i.name)} löschen">×</button></li>`).join('')+'</ul>';
+    return (one?'':`<h2><span>${esc(k)}</span><small>${op} offen</small></h2>`)+'<ul>'+rows.map(i=>`<li class="${i.done?'done':''}${fresh.has(i.id)?' new':''}" data-id="${esc(i.id)}" data-drag="${(!i.done&&!offerTxt(i))?1:''}"><button class="tick" type="button" data-t="${esc(i.id)}" aria-pressed="${!!i.done}"><span class="box">${check}</span><span class="txt"><span class="nm">${esc(i.name)}</span>${i.qty?`<span class="qt">${esc(i.qty)}</span>`:''}${offerTxt(i)}</span></button><button class="edit" type="button" data-e="${esc(i.id)}" aria-label="${esc(i.name)} bearbeiten"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M14 6l4 4"/></svg></button><button class="del" type="button" data-d="${esc(i.id)}" aria-label="${esc(i.name)} löschen">×</button></li>`).join('')+'</ul>';
   }).join('');
   if(one)$('list').firstElementChild.style.marginTop='16px';
   $('empty').hidden=!!items.length;
@@ -202,7 +217,8 @@ $('f').addEventListener('submit',e=>{
 });
 
 document.addEventListener('click',e=>{
-  const t=e.target.closest('[data-t],[data-d],[data-s]');if(!t)return;
+  const t=e.target.closest('[data-t],[data-d],[data-s],[data-e]');if(!t)return;
+  if(t.dataset.e){openEdit(t.dataset.e);return}
   if(t.dataset.s!==undefined){filter=t.dataset.s;ls.set('ek-filter',filter);render();return}
   const id=t.dataset.t||t.dataset.d;const it=items.find(i=>i.id===id);if(!it||!col)return;
   if(t.dataset.t)updateDoc(doc(col,id),{done:!it.done}).catch(fail);
@@ -217,7 +233,7 @@ $('clear').addEventListener('click',()=>{
 });
 
 $('switch').addEventListener('click',()=>{ls.del('ek-code');location.reload()});
-const APP_VERSION=8;
+const APP_VERSION=9;
 async function checkUpdate(){
   try{const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});const j=await r.json();$('upd').hidden=!(j.v>APP_VERSION)}catch(e){}
 }
@@ -260,7 +276,7 @@ function endDrag(){
 let press=null;
 document.addEventListener('pointerdown',e=>{
   const li=e.target.closest&&e.target.closest('li[data-drag="1"]');
-  if(!li||e.target.closest('.del'))return;
+  if(!li||e.target.closest('.del,.edit'))return;
   const x0=e.clientX,y0=e.clientY;
   press={li,x0,y0,t:setTimeout(()=>{if(press){startDrag(li,press.x,press.y);press=null}},380),x:x0,y:y0};
 });
@@ -274,6 +290,26 @@ document.addEventListener('pointercancel',()=>{stopPress();if(drag){drag.hot=nul
 document.addEventListener('touchmove',e=>{if(drag)e.preventDefault()},{passive:false});
 document.addEventListener('contextmenu',e=>{if(e.target.closest&&e.target.closest('li[data-drag="1"]'))e.preventDefault()});
 document.addEventListener('click',e=>{if(suppressClick){e.stopPropagation();e.preventDefault()}},true);
+
+// Bearbeiten
+let editId=null;
+function openEdit(id){
+  const it=items.find(i=>i.id===id);if(!it)return;
+  editId=id;$('e-name').value=it.name||'';$('e-qty').value=it.qty||'';$('e-store').value=it.store||'';
+  $('editbg').hidden=false;setTimeout(()=>$('e-name').focus(),50);
+}
+function closeEdit(){editId=null;$('editbg').hidden=true}
+$('e-cancel').addEventListener('click',closeEdit);
+$('editbg').addEventListener('click',e=>{if(e.target.id==='editbg')closeEdit()});
+$('ef').addEventListener('submit',e=>{
+  e.preventDefault();const it=items.find(i=>i.id===editId);if(!it||!col){closeEdit();return}
+  const name=$('e-name').value.trim();if(!name)return;
+  const qty=$('e-qty').value.trim(),store=$('e-store').value.trim();
+  const upd={name,qty,store};
+  // Angebot passt nicht mehr, wenn Produkt oder Geschäft geändert wurde
+  if(name!==it.name||store!==(it.store||'')){if(it.offer)upd.offer=deleteField();upd.offerChecked=deleteField()}
+  updateDoc(doc(col,editId),upd).catch(fail);closeEdit();
+});
 
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 if(SR){
