@@ -76,7 +76,7 @@ html{background:var(--top)}main{background:var(--bg);min-height:100%}
 #toast.show{animation:drop .3s ease-out}@keyframes drop{from{transform:translateY(-20px);opacity:0}}
 li.new{background:color-mix(in srgb,var(--acc) 28%,var(--card));transition:background 1s}
 @media(prefers-reduced-motion:reduce){#toast.show{animation:none}}
-.of{display:block;font-size:13px;color:#1a7a35;font-weight:600;margin-top:2px}.of.fut{color:#b3261e}@media(prefers-color-scheme:dark){.of{color:#7bd88f}.of.fut{color:#ff8a80}}
+.main{flex:1;min-width:0}.main .tick{width:100%}.of{display:block;font-size:13px;line-height:1.35;color:#1a7a35;font-weight:600;margin-top:-10px;padding:4px 6px 12px 52px;text-decoration:none;-webkit-touch-callout:none}a.of{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}.of.fut{color:#b3261e}@media(prefers-color-scheme:dark){.of{color:#7bd88f}.of.fut{color:#ff8a80}}
 #dropbar{position:fixed;z-index:8;left:0;right:0;bottom:0;background:var(--top);color:#fff;padding:12px max(12px,env(safe-area-inset-left,0px)) calc(14px + env(safe-area-inset-bottom,0px));box-shadow:0 -6px 24px rgba(0,0,0,.3)}
 #dropbar p{margin:0 0 8px;font-size:14px;opacity:.85}
 #dropchips{display:flex;flex-wrap:wrap;gap:8px}
@@ -167,7 +167,8 @@ function offerTxt(i){
   const st=offerState(i);if(!st)return '';
   const o=i.offer,p=o.price.toFixed(2).replace('.',',')+' €',bis=o.until?' bis '+tag(o.until):'',ev=o.unsure?'evtl. ':'';
   const t=st==='bald'?`${ev}ab ${tag(o.from)} im Angebot: ${p}${bis}`:`${ev}Angebot ${p}${bis}`;
-  return `<span class="of${st==='bald'?' fut':''}">${esc(t.charAt(0).toUpperCase()+t.slice(1))}${o.title?` · ${esc(o.title)}`:''}</span>`;
+  const inh=`${esc(t.charAt(0).toUpperCase()+t.slice(1))}${o.title?` · ${esc(o.title)}`:''}`,c='of'+(st==='bald'?' fut':'');
+  return /^https:\/\//.test(o.url||'')?`<a class="${c}" href="${esc(o.url)}" target="_blank" rel="noopener noreferrer" draggable="false">${inh} ↗</a>`:`<span class="${c}">${inh}</span>`;
 }
 function render(){
   const open=items.filter(i=>!i.done).length;
@@ -187,7 +188,7 @@ function render(){
   $('list').innerHTML=keys.map(k=>{
     const rows=groups[k].sort((a,b)=>(a.done-b.done)||(a.at-b.at));
     const op=rows.filter(i=>!i.done).length;
-    return (one?'':`<h2><span>${esc(k)}</span><small>${op} offen</small></h2>`)+'<ul>'+rows.map(i=>`<li class="${i.done?'done':''}${fresh.has(i.id)?' new':''}" data-id="${esc(i.id)}" data-drag="${(!i.done&&offerState(i)!=='jetzt')?1:''}"><button class="tick" type="button" data-t="${esc(i.id)}" aria-pressed="${!!i.done}"><span class="box">${check}</span><span class="txt"><span class="nm">${esc(i.name)}</span>${i.qty?`<span class="qt">${esc(i.qty)}</span>`:''}${offerTxt(i)}</span></button><button class="edit" type="button" data-e="${esc(i.id)}" aria-label="${esc(i.name)} bearbeiten"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M14 6l4 4"/></svg></button><button class="del" type="button" data-d="${esc(i.id)}" aria-label="${esc(i.name)} löschen">×</button></li>`).join('')+'</ul>';
+    return (one?'':`<h2><span>${esc(k)}</span><small>${op} offen</small></h2>`)+'<ul>'+rows.map(i=>`<li class="${i.done?'done':''}${fresh.has(i.id)?' new':''}" data-id="${esc(i.id)}" data-drag="${(!i.done&&offerState(i)!=='jetzt')?1:''}"><div class="main"><button class="tick" type="button" data-t="${esc(i.id)}" aria-pressed="${!!i.done}"><span class="box">${check}</span><span class="txt"><span class="nm">${esc(i.name)}</span>${i.qty?`<span class="qt">${esc(i.qty)}</span>`:''}</span></button>${offerTxt(i)}</div><button class="edit" type="button" data-e="${esc(i.id)}" aria-label="${esc(i.name)} bearbeiten"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M14 6l4 4"/></svg></button><button class="del" type="button" data-d="${esc(i.id)}" aria-label="${esc(i.name)} löschen">×</button></li>`).join('')+'</ul>';
   }).join('');
   if(one)$('list').firstElementChild.style.marginTop='16px';
   $('empty').hidden=!!items.length;
@@ -239,7 +240,7 @@ $('clear').addEventListener('click',()=>{
 });
 
 $('switch').addEventListener('click',()=>{ls.del('ek-code');location.reload()});
-const APP_VERSION=10;
+const APP_VERSION=11;
 async function checkUpdate(){
   try{const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});const j=await r.json();$('upd').hidden=!(j.v>APP_VERSION)}catch(e){}
 }
